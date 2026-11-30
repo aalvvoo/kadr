@@ -229,6 +229,28 @@ canvas.checker{background-color:#fff;background-image:linear-gradient(45deg,#cfc
 .bg-panel .seg{flex-wrap:wrap}
 .bg-panel .field{flex-wrap:wrap}
 @media (max-width:980px){.bg-grid{grid-template-columns:1fr}}
+.tl-label .eye{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:var(--faint);margin-right:6px;flex:none}
+.tl-label .eye svg{width:15px;height:15px}
+.tl-label .eye:hover{color:var(--text);background:var(--hover)}
+.tl-label span{overflow:hidden;text-overflow:ellipsis}
+.tl-row.hid .tl-label span{text-decoration:line-through;color:var(--faint)}
+.tl-row.hid .tl-label .eye{color:var(--text)}
+.tl-row.hid .clip{opacity:.35}
+.clip.seq{background-image:repeating-linear-gradient(90deg,transparent 0 calc(var(--fw) - 1.5px),color-mix(in srgb,currentColor 40%,transparent) calc(var(--fw) - 1.5px) var(--fw))}
+.dialog.express{width:min(920px,100%);max-height:calc(100vh - 40px);overflow:auto}
+.x-head{display:flex;align-items:center;justify-content:space-between}
+.x-ctrl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px;margin:8px 0 12px}
+.x-ctrl .field{margin:4px 0;gap:10px}
+.xgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;max-height:46vh;overflow:auto;padding:2px}
+.xf{position:relative;aspect-ratio:1;background:var(--stage);border-radius:8px;overflow:hidden;cursor:grab;border:1.5px solid transparent}
+.xf img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
+.xf.over{border-color:var(--text)}
+.xf.cur{border-color:var(--text);box-shadow:0 0 0 2px var(--text)}
+.xf.drag{opacity:.4}
+.xn{position:absolute;left:5px;bottom:5px;font-size:11px;background:var(--bg);color:var(--text);border-radius:5px;padding:1px 5px}
+.xdel{position:absolute;right:4px;top:4px;width:22px;height:22px;border-radius:50%;background:var(--bg);color:var(--text);display:none;place-items:center}
+.xdel svg{width:13px;height:13px}
+.xf:hover .xdel{display:grid}
 /* overlays */
 #modal{position:fixed;inset:0;display:none;place-items:center;background:rgba(0,0,0,.55);z-index:50;padding:20px}
 #modal.show{display:grid}
@@ -282,7 +304,9 @@ canvas.checker{background-color:#fff;background-image:linear-gradient(45deg,#cfc
 </div>
 <div id="modal" role="dialog" aria-modal="true"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<input type="file" id="fileBase" accept="video/*,image/*,.mov,.m4v,.mp4,.webm" hidden>
+<input type="file" id="fileBase" accept="video/*,image/*,.mov,.m4v,.mp4,.webm" multiple hidden>
+<input type="file" id="fileSeq" accept="image/*" multiple hidden>
+<input type="file" id="fileSeqAdd" accept="image/*" multiple hidden>
 <input type="file" id="fileImg" accept="image/*" multiple hidden>
 <input type="file" id="fileAudio" accept="audio/*,video/*,.mov,.m4a,.mp3,.wav" hidden>
 <input type="file" id="fileVid" accept="video/*,.mov,.m4v,.mp4,.webm" multiple hidden>
@@ -334,6 +358,8 @@ const ICON = {
   redo:'<svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>',
   minus:'<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
   wand:'<svg viewBox="0 0 24 24"><path d="m4 20 10.5-10.5M13 7l4 4"/><path d="M17 3.5v3M15.5 5h3M20.5 9v2M19.5 10h2M9 3.5v2M8 4.5h2"/></svg>',
+  eye:'<svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff:'<svg viewBox="0 0 24 24"><path d="M4 4l16 16M9.9 5.8A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-3 3.7M6.2 7.6C3.8 9.3 2.5 12 2.5 12S6 18.5 12 18.5c1.6 0 3-.4 4.2-1"/><path d="M9.9 10a3 3 0 0 0 4.2 4.1"/></svg>',
   film:'<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M8 5v14M16 5v14M3.5 9.5H8M3.5 14.5H8M16 9.5h4.5M16 14.5h4.5"/></svg>'
 };
 const LOGO = '<svg class="logo" viewBox="0 0 24 24" style="stroke:none" role="img" aria-label="Кадр"><g fill="currentColor"><rect x="5" y="7" width="1.6" height="10" rx=".8"/><rect x="11.2" y="4" width="1.6" height="16" rx=".8"/><rect x="17.4" y="1" width="1.6" height="22" rx=".8"/></g></svg>';
@@ -483,8 +509,8 @@ function render(){
   $("#app").classList.toggle("editing", S.view === "editor");
   if(S.view === "editor"){ renderEditor(); } else { renderSide(); if(S.view === "bg") renderBg(); else renderLibrary(); }
 }
-const fpsOf = p => { const v = p.layers.filter(l => l.type === "video"); return v.length ? Math.max(...v.map(l => l.fps || 30)) : 30; };
-const fileIdsOf = p => [...p.layers.map(l => l.fileId), ...p.layers.map(l => l.mask && l.mask.fileId), p.audio && p.audio.fileId, p.cover && p.cover.fileId].filter(Boolean);
+const fpsOf = p => { const v = p.layers.filter(l => l.type === "video"); if(v.length) return Math.max(...v.map(l => l.fps || 30)); const sq = p.layers.filter(l => l.type === "seq" && !l.hidden); if(sq.length){ const f = Math.max(...sq.map(l => 1 / l.frameDur)); return clamp(Math.abs(f - Math.round(f)) < 0.01 ? Math.round(f) : Math.round(f * 1000) / 1000, 1, 60); } return 30; };
+const fileIdsOf = p => [...p.layers.map(l => l.fileId), ...p.layers.flatMap(l => l.frames ? l.frames.map(f => f.fileId) : []), ...p.layers.map(l => l.mask && l.mask.fileId), p.audio && p.audio.fileId, p.cover && p.cover.fileId].filter(Boolean);
 function migrate(p){
   if(!p.layers) migrate1(p);
   if((p.version || 2) < 3){
@@ -633,7 +659,7 @@ $("#main").addEventListener("change", async e => {
   const n = S.selected.size; S.selected.clear(); render(); toast(n + " " + plural(n, "проект перемещён", "проекта перемещено", "проектов перемещено"));
 });
 $("#main").addEventListener("keydown", e => { if(S.view === "library" && e.key === "Enter"){ const row = e.target.closest("[data-open]"); if(row && e.target === row) openEditor(row.dataset.open); } });
-$("#fileBase").addEventListener("change", e => { const f = e.target.files[0]; if(f) createProject(f); });
+$("#fileBase").addEventListener("change", e => { const fs = [...e.target.files]; if(!fs.length) return; const imgs = fs.filter(f => kindOf(f) === "image"); if(imgs.length > 1 && imgs.length === fs.length) createProject(imgs.sort(natSort)[0], imgs); else createProject(fs[0]); });
 $("#fileProj").addEventListener("change", e => { const f = e.target.files[0]; if(f) importProjects(f); });
 
 // drag & drop
@@ -650,6 +676,7 @@ window.addEventListener("drop", e => {
   const files = [...(e.dataTransfer?.files || [])]; if(!files.length) return;
   if(S.view === "library"){
     const z = files.find(isZip); if(z) return importProjects(z);
+    const imgs = files.filter(f => kindOf(f) === "image"); if(imgs.length > 1 && imgs.length === files.length) return createProject(imgs.sort(natSort)[0], imgs);
     const f = files.find(f => kindOf(f) === "video" || kindOf(f) === "image"); f ? createProject(f) : toast("Перетащите видео, фото или файл проекта");
   } else if(S.view === "bg"){ const v = files.find(f => kindOf(f) === "video"); v ? bgSetFile(v) : toast("Перетащите видео"); }
   else if(E) addFiles(files);
@@ -675,7 +702,7 @@ async function probeImage(file){ const url = URL.createObjectURL(file); try { co
 const containScale = (l, cw, ch) => Math.min(1, (l.w * ch) / (l.h * cw));
 const coverScale = (l, cw, ch) => Math.max(1, (l.w * ch) / (l.h * cw));
 
-async function createProject(file){
+async function createProject(file, seqFiles){
   const k0 = kindOf(file), kind = k0 === "image" || k0 === "video" ? k0 : null;
   if(!kind){ toast("Нужен видео- или фотофайл"); return; }
   showBusy("Читаем файл…");
@@ -704,6 +731,7 @@ async function createProject(file){
     if(dir){ Object.assign(p, { disk: true, dirName: dir.name, files }); await rememberDir(p, dir); await writeProjectFile(dir, p); }
     await Store.put("projects", p); S.projects.push(p);
     await openEditor(p.id);
+    if(seqFiles && E) await addSequence(seqFiles, true);
   } catch(err){ hideModal(); toast(kind === "video" ? VIDEO_FAIL(file.name) : "Не получилось открыть «" + file.name + "». Подойдут JPG, PNG, WebP."); }
 }
 async function deleteProject(id){
@@ -749,7 +777,7 @@ async function importProjects(file){
       p = migrate(p); delete p.disk; delete p.files; delete p.dirName; const exists = S.projects.some(x => x.id === p.id);
       const map = {}; for(const fid of fileIdsOf(p)) map[fid] = exists ? uid() : fid;
       for(const [fid, nid] of Object.entries(map)){ const b = z.get("files/" + fid); if(!b) throw new Error("missing"); await Store.put("files", { id: nid, blob: new Blob([b], { type: (m.files && m.files[fid] && m.files[fid].type) || "" }) }); }
-      if(exists){ p.id = uid(); p.name += " (копия)"; copies++; p.layers.forEach(l => { l.fileId = map[l.fileId]; if(l.mask) l.mask.fileId = map[l.mask.fileId]; }); if(p.audio) p.audio.fileId = map[p.audio.fileId]; if(p.cover && p.cover.fileId) p.cover.fileId = map[p.cover.fileId]; }
+      if(exists){ p.id = uid(); p.name += " (копия)"; copies++; p.layers.forEach(l => { if(l.fileId) l.fileId = map[l.fileId]; if(l.frames) l.frames.forEach(f => f.fileId = map[f.fileId]); if(l.mask) l.mask.fileId = map[l.mask.fileId]; }); if(p.audio) p.audio.fileId = map[p.audio.fileId]; if(p.cover && p.cover.fileId) p.cover.fileId = map[p.cover.fileId]; }
       p.savedFileAt = m.exportedAt || Date.now(); p.updatedAt = Math.min(p.updatedAt || p.savedFileAt, p.savedFileAt);
       if(p.folderId && !S.folders.some(f => f.id === p.folderId)) p.folderId = null;
       await Store.put("projects", p); S.projects.push(p); n++;
@@ -834,7 +862,7 @@ async function putFile(file){
 }
 async function dropFile(fid){} // files are let go only when the editor closes, so "undo" can bring them back; files in a project folder are never deleted from disk
 function nameForFile(p, fid){
-  for(const l of p.layers){ if(l.fileId === fid) return l.name; if(l.mask && l.mask.fileId === fid) return l.mask.name; }
+  for(const l of p.layers){ if(l.fileId === fid) return l.name; if(l.frames){ const f = l.frames.find(f => f.fileId === fid); if(f) return f.name; } if(l.mask && l.mask.fileId === fid) return l.mask.name; }
   if(p.audio && p.audio.fileId === fid) return p.audio.name; if(p.cover && p.cover.fileId === fid) return p.cover.name || "обложка.jpg";
   return fid;
 }
@@ -870,6 +898,7 @@ async function blobOf(fid){
 async function urlOf(fid){ if(E.fileURL.has(fid)) return E.fileURL.get(fid); const u = mkURL(await blobOf(fid)); E.fileURL.set(fid, u); return u; }
 async function loadLayerEl(l){
   if(l.mask && !E.maskImgs.has(l.mask.fileId)) E.maskImgs.set(l.mask.fileId, await loadImage(await urlOf(l.mask.fileId)));
+  if(l.type === "seq"){ for(const f of l.frames) if(!E.seqImgs.has(f.fileId)) E.seqImgs.set(f.fileId, await loadImage(await urlOf(f.fileId))); E.els.set(l.id, { seq: true }); return; }
   const url = await urlOf(l.fileId);
   if(l.type === "video"){ const v = await loadVideo(url); setPitch(v); E.els.set(l.id, v); return; }
   const twin = E.p.layers.find(x => x !== l && x.type === "image" && x.fileId === l.fileId && E.els.has(x.id));
@@ -886,7 +915,7 @@ async function openEditor(id){
     if(q && q.id === p.id && (q.updatedAt || 0) > (p.updatedAt || 0)){ const keep = p.folderId; migrate(q); Object.keys(p).forEach(k => delete p[k]); Object.assign(p, q, { folderId: keep, disk: true, dirName: dir.name }); }
   }
   showBusy("Открываем проект…");
-  E = { dir, p, t: 0, playing: false, sel: null, urls: [], els: new Map(), blobs: new Map(), fileURL: new Map(), maskImgs: new Map(), maskCache: new Map(), scratch: new Map(), maskEdit: false, audioEl: null, raf: 0, view: 10, frozen: false, zoom: 1, undo: [], redo: [], cur: null, touched: new Set(fileIdsOf(p)) };
+  E = { dir, p, t: 0, playing: false, sel: null, urls: [], els: new Map(), blobs: new Map(), fileURL: new Map(), maskImgs: new Map(), seqImgs: new Map(), maskCache: new Map(), scratch: new Map(), maskEdit: false, audioEl: null, raf: 0, view: 10, frozen: false, zoom: 1, undo: [], redo: [], cur: null, touched: new Set(fileIdsOf(p)) };
   try {
     for(const l of p.layers) await loadLayerEl(l);
     if(p.audio){ try { E.audioBlob = await blobOf(p.audio.fileId); E.audioEl = await loadAudioEl(await urlOf(p.audio.fileId)); E.audioFid = p.audio.fileId; } catch(e){ p.audio = null; } }
@@ -962,11 +991,11 @@ function markDirty(){
 }
 const videos = () => E.p.layers.filter(l => l.type === "video");
 const lenOf = l => l.srcDuration / (l.speed || 1);
-const endOf = l => l.type === "video" ? l.start + lenOf(l) : l.end;
+const endOf = l => l.type === "video" ? l.start + lenOf(l) : l.type === "seq" ? l.start + l.frames.length * l.frameDur : l.end;
 // the video that ends last keeps showing its last frame until the end of the clip
 function holdVideo(){ let best = null; for(const l of E.p.layers) if(l.type === "video" && (!best || endOf(l) >= endOf(best))) best = l; return best; }
-const isActive = (l, t) => l.type === "video" ? t >= l.start && (t < endOf(l) || l === holdVideo()) : t >= l.start && t < l.end;
-const fileUsed = fid => E.p.layers.some(x => x.fileId === fid || (x.mask && x.mask.fileId === fid)) || (E.p.audio && E.p.audio.fileId === fid) || (E.p.cover && E.p.cover.fileId === fid);
+const isActive = (l, t) => l.type === "video" ? t >= l.start && (t < endOf(l) || l === holdVideo()) : l.type === "seq" ? t >= l.start && (l.loop || t < endOf(l)) : t >= l.start && t < l.end;
+const fileUsed = fid => E.p.layers.some(x => x.fileId === fid || (x.mask && x.mask.fileId === fid) || (x.frames && x.frames.some(f => f.fileId === fid))) || (E.p.audio && E.p.audio.fileId === fid) || (E.p.cover && E.p.cover.fileId === fid);
 function outSize(res){ const c = E.p.canvas, s = +res; const k = s / Math.min(c.w, c.h); return { W: even(c.w * k), H: even(c.h * k) }; }
 
 function renderEditor(){
@@ -1001,6 +1030,7 @@ function renderEditor(){
         <button class="icon-btn" id="redoBtn" aria-label="Повторить" title="Повторить: Ctrl Shift Z или ⌘ ⇧ Z" disabled>${ICON.redo}</button>
         <button class="btn sm" id="addPhoto">${ICON.image}Фото</button>
         <button class="btn sm" id="addVideo">${ICON.video}Видео</button>
+        <button class="btn sm" id="addSeq" title="Много картинок — одна анимация с одинаковой длительностью кадров">${ICON.film}Покадровая</button>
         <button class="btn sm" id="addAudio"></button>
       </div>
       <div class="tl-wrap"><div class="tl" id="tl"></div></div>
@@ -1058,9 +1088,10 @@ function layerBox(l, W, H){ const w = l.scale * W, h = w * l.h / l.w; return { x
 function drawScene(ctx, W, H, t, els, withSel){
   ctx.globalAlpha = 1; ctx.fillStyle = E.p.canvas.bg || "#000"; ctx.fillRect(0, 0, W, H);
   for(const l of E.p.layers){
-    if(!isActive(l, t)) continue; const el = els.get(l.id); if(!el) continue;
+    if(l.hidden || !isActive(l, t)) continue; const el = l.type === "seq" ? E.seqImgs.get(l.frames[seqIndex(l, t)].fileId) : els.get(l.id); if(!el) continue;
     if(l.type === "video" && el.readyState < 2) continue;
-    const b = layerBox(l, W, H), ms = l.mask && maskSource(l.mask);
+    let b = layerBox(l, W, H); const ms = l.mask && maskSource(l.mask);
+    if(l.type === "seq" && el.naturalWidth){ const r = el.naturalWidth / el.naturalHeight, br = b.w / b.h; if(Math.abs(r - br) > 0.01){ if(r > br){ const nh = b.w / r; b = { x: b.x, y: b.y + (b.h - nh) / 2, w: b.w, h: nh }; } else { const nw = b.h * r; b = { x: b.x + (b.w - nw) / 2, y: b.y, w: nw, h: b.h }; } } } // frames of another shape fit inside the layer
     if(ms){
       if(withSel && E.maskEdit && l.id === E.sel){ ctx.globalAlpha = 0.22; try { ctx.drawImage(el, b.x, b.y, b.w, b.h); } catch(e){} } // show what the mask hides while editing it
       const sc = scratch(W, H), sx = sc.getContext("2d"), mb = layerBox(l.mask, W, H);
@@ -1099,7 +1130,7 @@ function syncMedia(force){
   for(const l of videos()){
     const el = E.els.get(l.id); if(!el) continue;
     const sp = l.speed || 1, end = l.srcDuration, vt = (E.t - l.start) * sp;
-    el.playbackRate = sp; el.muted = !l.keepAudio;
+    el.playbackRate = sp; el.muted = !l.keepAudio || !!l.hidden;
     if(E.playing && vt >= 0 && vt < end - 0.05){
       if(el.paused){ el.currentTime = vt; el.play().catch(() => {}); }
       else if(Math.abs(el.currentTime - vt) > 0.25) el.currentTime = vt;
@@ -1132,7 +1163,7 @@ function updatePlayhead(){
 }
 
 /* timeline */
-function viewLen(){ const p = E.p; const ends = p.layers.map(l => l.type === "video" ? l.start + 0.5 : l.end); return Math.max(p.settings.duration, ...ends, 0.5) * 1.12 + 0.2; }
+function viewLen(){ const p = E.p; const ends = p.layers.map(l => l.type === "video" ? l.start + 0.5 : endOf(l)); return Math.max(p.settings.duration, ...ends, 0.5) * 1.12 + 0.2; }
 function renderTimeline(){
   const tl = $("#tl"); if(!tl || !E) return;
   const p = E.p, dur = p.settings.duration;
@@ -1144,16 +1175,25 @@ function renderTimeline(){
   const step = steps.find(s => s * pps >= 64) || 600;
   let ticks = ""; for(let t = 0; t <= E.view; t += step) ticks += `<span class="tick" style="left:${X(t)}">${fmtShort(Math.round(t * 100) / 100)}</span>`;
   const imgs = p.layers.filter(l => l.type === "image"), vids = videos(), hold = holdVideo();
+  const seqs = p.layers.filter(l => l.type === "seq");
   const rows = [...p.layers].reverse().map(l => {
+    const eye = `<button class="eye" data-eye="${l.id}" aria-label="${l.hidden ? "Показать слой" : "Скрыть слой"}" title="${l.hidden ? "Показать" : "Скрыть"} (Ctrl Shift H или ⌘ ⇧ H)">${l.hidden ? ICON.eyeOff : ICON.eye}</button>`;
+    const label = l.type === "video" ? "Видео" + (vids.length > 1 ? " " + (vids.indexOf(l) + 1) : "") : l.type === "seq" ? "Анимация" + (seqs.length > 1 ? " " + (seqs.indexOf(l) + 1) : "") : "Фото " + (imgs.indexOf(l) + 1);
+    const head = `<div class="tl-row ${l.hidden ? "hid" : ""}" data-row="${l.id}"><div class="tl-label grip" title="${esc(l.name)} — перетащите вверх или вниз, чтобы поменять порядок слоёв">${eye}<span>${label}</span></div>`;
     if(l.type === "video"){
       const cl = lenOf(l), endV = l.start + cl, sp = l.speed || 1;
-      return `<div class="tl-row" data-row="${l.id}"><div class="tl-label grip" title="${esc(l.name)} — перетащите вверх или вниз, чтобы поменять порядок слоёв">Видео${vids.length > 1 ? " " + (vids.indexOf(l) + 1) : ""}</div><div class="tl-lane row">
-        <div class="clip vid ${E.sel === l.id ? "on" : ""}" data-layer="${l.id}" style="left:${X(l.start)};width:${X(Math.min(cl, Math.max(0.05, E.view - l.start)))};background-image:url('${l.thumb || ""}')" title="Перетащите, чтобы сдвинуть видео">${ICON.video}<span>${esc(l.name)}${sp !== 1 ? ", " + String(sp).replace(".", ",") + "×" : ""}${l.keepAudio ? "" : ", без звука"}${l.mask ? ", в маске" : ""}</span></div>
+      return `${head}<div class="tl-lane row">
+        <div class="clip vid ${E.sel === l.id ? "on" : ""}" data-layer="${l.id}" style="left:${X(l.start)};width:${X(Math.min(cl, Math.max(0.05, E.view - l.start)))};background-image:url('${l.thumb || ""}')" title="Перетащите, чтобы сдвинуть видео">${ICON.video}<span>${esc(l.name)}${sp !== 1 ? ", " + String(sp).replace(".", ",") + "×" : ""}${l.keepAudio ? "" : ", без звука"}${l.mask ? ", в маске" : ""}${l.hidden ? ", скрыто" : ""}</span></div>
         ${l === hold && dur > endV + 0.01 ? `<div class="hold" style="left:${X(endV)};width:${X(dur - endV)}">стоп-кадр</div>` : ""}</div></div>`;
     }
-    return `<div class="tl-row" data-row="${l.id}"><div class="tl-label grip" title="${esc(l.name)} — перетащите вверх или вниз, чтобы поменять порядок слоёв">Фото ${imgs.indexOf(l) + 1}</div>
+    if(l.type === "seq"){
+      const fw = l.frameDur * pps, w = l.loop ? Math.max(0.05, dur - l.start) : seqLen(l);
+      return `${head}<div class="tl-lane row"><div class="clip ov seq ${E.sel === l.id ? "on" : ""}" data-layer="${l.id}" style="left:${X(l.start)};width:${X(w)};${fw >= 4 ? `--fw:${fw.toFixed(2)}px` : "background-image:none"}" title="${l.frames.length} кадров — двойной щелчок открывает экспресс-режим">
+        ${ICON.film}<span style="overflow:hidden;text-overflow:ellipsis">${l.frames.length} кадров, ${fmtFps(Math.round(1000 / l.frameDur) / 1000)} к/с${l.loop ? ", по кругу" : ""}${l.mask ? ", в маске" : ""}${l.hidden ? ", скрыто" : ""}</span>${l.loop ? "" : `<span class="h r" data-edge="r" title="Растянуть: меняет длительность всех кадров"></span>`}</div></div></div>`;
+    }
+    return `${head}
       <div class="tl-lane row"><div class="clip ov ${E.sel === l.id ? "on" : ""}" data-layer="${l.id}" style="left:${X(l.start)};width:${X(l.end - l.start)}" title="${esc(l.name)}">
-        <span class="h l" data-edge="l"></span>${ICON.image}<span style="overflow:hidden;text-overflow:ellipsis">${esc(l.name)}${l.mask ? ", в маске" : ""}</span><span class="h r" data-edge="r"></span></div></div></div>`;
+        <span class="h l" data-edge="l"></span>${ICON.image}<span style="overflow:hidden;text-overflow:ellipsis">${esc(l.name)}${l.mask ? ", в маске" : ""}${l.hidden ? ", скрыто" : ""}</span><span class="h r" data-edge="r"></span></div></div></div>`;
   }).join("");
   const au = p.audio;
   const auRow = `<div class="tl-row"><div class="tl-label">Аудио</div><div class="tl-lane row">${au
@@ -1240,9 +1280,11 @@ function bindEditor(){
   });
   $(".zoombar").onclick = e => { const b = e.target.closest("[data-z]"); if(!b) return; if(b.dataset.z === "fit"){ E.zoom = 1; fitCanvas(); } else setZoom((E.zoom || 1) * (b.dataset.z === "+" ? 1.25 : 0.8)); };
   $("#addVideo").onclick = () => { $("#fileVid").value = ""; $("#fileVid").click(); };
+  $("#addSeq").onclick = () => { $("#fileSeq").value = ""; $("#fileSeq").click(); };
   $("#addAudio").onclick = () => { $("#fileAudio").value = ""; $("#fileAudio").click(); };
 
   const tl = $("#tl");
+  tl.ondblclick = e => { const c = e.target.closest(".clip.seq"); if(c){ const l = E.p.layers.find(x => x.id === c.dataset.layer); if(l) openExpress(l); } };
   tl.onpointerdown = e => {
     if(e.button !== 0) return;
     if(e.target.closest("[data-add-audio]")){ $("#fileAudio").value = ""; $("#fileAudio").click(); return; }
@@ -1257,12 +1299,20 @@ function bindEditor(){
       drag(e, (dt, ev) => seekTo((ev.clientX - L) / E.pps));
       return;
     }
+    const eyeB = e.target.closest("[data-eye]");
+    if(eyeB){ e.preventDefault(); const l = E.p.layers.find(x => x.id === eyeB.dataset.eye); if(l) toggleHidden(l); return; }
     const grip = e.target.closest(".tl-label.grip");
     if(grip){ const l = E.p.layers.find(x => x.id === grip.closest("[data-row]").dataset.row); if(!l) return; selectLayer(l.id); drag(e, (dt, ev) => reorderAt(l, ev)); return; }
     const el = e.target.closest("[data-layer]");
     if(el){
       const l = E.p.layers.find(x => x.id === el.dataset.layer); if(!l) return;
       selectLayer(l.id);
+      if(l.type === "seq"){
+        const s0 = l.start, e0 = endOf(l), n = l.frames.length;
+        if(e.target.dataset.edge === "r") drag(e, dt => { const ne = Math.max(s0 + n * 0.005, snapT(e0 + dt, l.id)); l.frameDur = (ne - s0) / n; });
+        else drag(e, (dt, ev) => { reorderAt(l, ev); let ns = Math.max(0, snapT(s0 + dt, l.id)); const ne = snapT(ns + (e0 - s0), l.id); if(Math.abs(ne - (ns + e0 - s0)) > 1e-6 && ne - (e0 - s0) >= 0) ns = ne - (e0 - s0); l.start = ns; });
+        return;
+      }
       if(l.type === "video"){
         const s0 = l.start, len = lenOf(l);
         drag(e, (dt, ev) => { reorderAt(l, ev); let ns = Math.max(0, snapT(s0 + dt, l.id)); const ne = snapT(ns + len, l.id); if(Math.abs(ne - (ns + len)) > 1e-6 && ne - len >= 0) ns = ne - len; l.start = ns; syncMedia(true); });
@@ -1295,12 +1345,12 @@ function bindEditor(){
   const inside = (hi, l) => { const b = hi.box(l); return hi.px >= b.l && hi.px <= b.r && hi.py >= b.t && hi.py <= b.b; };
   const findAt = hi => {
     const sel = E.p.layers.find(l => l.id === E.sel);
-    if(sel && isActive(sel, E.t)){
+    if(sel && !sel.hidden && isActive(sel, E.t)){
       const tg = tgtOf(sel), b = hi.box(tg);
       if(Math.abs(hi.px - b.r) * hi.r.width < 14 && Math.abs(hi.py - b.b) * hi.r.height < 14) return { l: sel, o: tg, mode: "resize" };
       if(inside(hi, tg)) return { l: sel, o: tg, mode: "move" };
     }
-    for(let i = E.p.layers.length - 1; i >= 0; i--){ const l = E.p.layers[i]; if(isActive(l, E.t) && inside(hi, l)) return { l, mode: "move" }; }
+    for(let i = E.p.layers.length - 1; i >= 0; i--){ const l = E.p.layers[i]; if(!l.hidden && isActive(l, E.t) && inside(hi, l)) return { l, mode: "move" }; }
     return null;
   };
   cv.onpointermove = e => { if(cv._drag) return; const h = findAt(hitInfo(e)); cv.style.cursor = !h ? "default" : h.mode === "resize" ? "nwse-resize" : "move"; };
@@ -1348,9 +1398,9 @@ function renderInspector(){
   let html = "";
   if(l){
     const sp = l.speed || 1;
-    html += `<div class="sec"><h3>${l.type === "video" ? "Видео" : "Фото"}</h3>
-      <div class="filebox">${l.type === "video" ? ICON.video : ICON.image}<span title="${esc(l.name)}">${esc(l.name)}</span></div>
-      ${l.type === "video"
+    html += `<div class="sec"><h3>${l.type === "video" ? "Видео" : l.type === "seq" ? "Покадровая анимация" : "Фото"}</h3>
+      <div class="filebox">${l.type === "video" ? ICON.video : l.type === "seq" ? ICON.film : ICON.image}<span title="${esc(l.name)}">${l.type === "seq" ? l.frames.length + " кадров" : esc(l.name)}</span></div>
+      ${l.type !== "image"
         ? `<div class="field"><label for="lStart">Начинается с</label><input class="tin" id="lStart" value="${fmt(l.start)}" inputmode="decimal"></div>`
         : `<div class="field"><label for="lStart">Появляется</label><input class="tin" id="lStart" value="${fmt(l.start)}" inputmode="decimal"></div>
            <div class="field"><label for="lEnd">Исчезает</label><input class="tin" id="lEnd" value="${fmt(l.end)}" inputmode="decimal"></div>`}
@@ -1364,10 +1414,14 @@ function renderInspector(){
         <button class="btn sm" data-o="center">По центру</button>
         ${l.type === "image" ? `<button class="btn sm" data-o="all">На весь ролик</button>` : ""}
         <button class="btn sm" data-o="dup" title="Ctrl+D или ⌘D">${ICON.plus}Дублировать</button>
+        <button class="btn sm" data-o="hide" title="Ctrl Shift H или ⌘ ⇧ H">${l.hidden ? ICON.eye : ICON.eyeOff}${l.hidden ? "Показать" : "Скрыть"}</button>
         <button class="btn sm" data-o="up" ${idx === p.layers.length - 1 ? "disabled" : ""}>${ICON.up}Выше</button>
         <button class="btn sm" data-o="down" ${idx === 0 ? "disabled" : ""}>${ICON.dn}Ниже</button>
         <button class="btn sm" data-o="del">${ICON.trash}Удалить</button>
       </div>${maskHtml(l)}</div>`;
+    if(l.type === "seq") html += `<div class="sec"><h3>Кадры</h3><p class="hint num" style="margin-bottom:12px">${l.frames.length} кадров по ${Math.round(l.frameDur * 1000)} мс (${fmtFps(Math.round(1000 / l.frameDur) / 1000)} к/с), вся анимация ${fmt(seqLen(l))}${l.loop ? ", повторяется до конца ролика" : ""}.</p>
+      <div class="chips">${[6, 8, 12, 15, 24].map(v => `<button class="chip ${Math.abs(1 / l.frameDur - v) < 0.01 ? "on" : ""}" data-seqfps="${v}">${v} к/с</button>`).join("")}</div>
+      <div class="row-btns"><button class="btn sm primary" data-seq="open">${ICON.film}Экспресс-режим</button><button class="btn sm ${l.loop ? "primary" : ""}" data-seq="loop">Повторять</button></div></div>`;
     if(l.type === "video") html += `<div class="sec"><h3>Скорость этого видео</h3>
       <div class="field"><label for="spIn">Множитель</label><input class="tin" id="spIn" value="${String(sp).replace(".", ",")}×" inputmode="decimal"></div>
       <input type="range" class="range" id="spRange" min="0.25" max="4" step="0.05" value="${sp}" aria-label="Скорость">
@@ -1402,7 +1456,7 @@ function bindInspector(l){
   const box = $("#insp");
   const tIn = (id, apply) => { const el = $("#" + id); if(!el) return; el.onkeydown = e => { if(e.key === "Enter") el.blur(); }; el.onchange = () => { const neg = /^\s*-/.test(el.value); const v = parseTime(el.value.replace(/^\s*-/, "")); if(isFinite(v)){ apply(neg ? -v : v); markDirty(); renderTimeline(); syncMedia(true); } else toast("Введите время: например 3.5 или 0:03.50"); renderInspector(); }; };
   if(l){
-    if(l.type === "video") tIn("lStart", v => { l.start = Math.max(0, v); });
+    if(l.type !== "image") tIn("lStart", v => { l.start = Math.max(0, v); });
     else { tIn("lStart", v => { l.start = clamp(v, 0, l.end - 0.1); }); tIn("lEnd", v => { l.end = Math.max(l.start + 0.1, v); }); }
     $("#lScale").oninput = e => { l.scale = e.target.value / 100; $("#lScaleV").textContent = e.target.value + "%"; markDirty(); };
     $("#lOp").oninput = e => { l.opacity = e.target.value / 100; $("#lOpV").textContent = e.target.value + "%"; markDirty(); };
@@ -1424,12 +1478,15 @@ function bindInspector(l){
     const au = e.target.closest("[data-au-act]");
     if(au){ if(au.dataset.auAct === "replace"){ $("#fileAudio").value = ""; $("#fileAudio").click(); } else removeAudio(); return; }
     const cvb = e.target.closest("[data-cv]"); if(cvb){ coverAction(cvb.dataset.cv); return; }
+    const sq = e.target.closest("[data-seq]"); if(sq && l){ if(sq.dataset.seq === "open") openExpress(l); else { l.loop = !l.loop; markDirty(); renderTimeline(); renderInspector(); } return; }
+    const sf = e.target.closest("[data-seqfps]"); if(sf && l){ setFrameDur(l, 1 / +sf.dataset.seqfps); renderInspector(); return; }
     const mb = e.target.closest("[data-m]"); if(mb && l){ maskAction(l, mb.dataset.m); return; }
     const me = e.target.closest("[data-me]"); if(me){ E.maskEdit = me.dataset.me === "1"; renderInspector(); return; }
     const mm = e.target.closest("[data-mm]"); if(mm && l && l.mask){ l.mask.mode = mm.dataset.mm; markDirty(); renderInspector(); return; }
     const ob = e.target.closest("[data-o]"); if(!ob || !l) return;
     const a = ob.dataset.o, c = E.p.canvas, arr = E.p.layers, i = arr.indexOf(l);
     if(a === "dup") return duplicateLayer(l);
+    if(a === "hide") return toggleHidden(l);
     if(a === "center"){ l.x = 0.5; l.y = 0.5; }
     if(a === "contain"){ l.x = 0.5; l.y = 0.5; l.scale = containScale(l, c.w, c.h); }
     if(a === "cover"){ l.x = 0.5; l.y = 0.5; l.scale = coverScale(l, c.w, c.h); }
@@ -1588,6 +1645,7 @@ document.addEventListener("keydown", e => {
   if(mod && (e.code === "Minus" || e.code === "NumpadSubtract")){ e.preventDefault(); setZoom((E.zoom || 1) * 0.8); return; }
   if(mod && (e.code === "Digit0" || e.code === "Numpad0")){ e.preventDefault(); E.zoom = 1; fitCanvas(); return; }
   if(e.code === "Space"){ e.preventDefault(); if(!e.repeat){ E.spaceDown = true; E.spacePanned = false; const st = $("#stage"); if(st) st.classList.add("pan"); } return; }
+  if(mod && e.shiftKey && e.code === "KeyH" && E.sel){ e.preventDefault(); const l = E.p.layers.find(x => x.id === E.sel); if(l) toggleHidden(l); return; }
   if(mod && e.code === "KeyD" && E.sel){ e.preventDefault(); const l = E.p.layers.find(x => x.id === E.sel); if(l) duplicateLayer(l); return; }
   if((e.key === "Delete" || e.key === "Backspace") && E.sel){ e.preventDefault(); const b = $('[data-o="del"]'); b && b.click(); return; }
   const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
@@ -1725,7 +1783,7 @@ async function renderAudioMix(p){
   const sr = 48000, len = Math.max(1, Math.ceil(p.settings.duration * sr));
   const ctx = new OfflineAudioContext(2, len, sr); let any = false; const cache = new Map();
   for(const l of p.layers){
-    if(l.type !== "video" || !l.keepAudio || l.start >= p.settings.duration) continue;
+    if(l.type !== "video" || !l.keepAudio || l.hidden || l.start >= p.settings.duration) continue;
     try { const b = await decodeAudioOf(ctx, l.fileId, cache); const s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = l.speed || 1; s.connect(ctx.destination); s.start(l.start); any = true; } catch(e){}
   }
   if(p.audio){
@@ -1832,6 +1890,104 @@ async function saveFile(blob, name){
   setTimeout(() => URL.revokeObjectURL(u), 120000);
   return true;
 }
+
+/* ---------- frame-by-frame animation (express mode) ---------- */
+const seqLen = l => l.frames.length * l.frameDur;
+const natSort = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+function seqIndex(l, t){ const n = l.frames.length; let i = Math.floor((t - l.start) / l.frameDur + 1e-6); if(l.loop) i = ((i % n) + n) % n; return clamp(i, 0, n - 1); }
+async function addSequence(files, replace){
+  if(!E) return;
+  files = files.filter(f => kindOf(f) === "image").sort(natSort);
+  if(files.length < 2) return toast("Для покадровой анимации нужно хотя бы 2 картинки");
+  pause(); showBusy(`Добавляем ${files.length} кадров…`);
+  try {
+    const frames = [];
+    for(let i = 0; i < files.length; i++){
+      const f = files[i], fid = await putFile(f), img = await loadImage(await urlOf(fid));
+      E.seqImgs.set(fid, img); frames.push({ fileId: fid, name: f.name, w: img.naturalWidth, h: img.naturalHeight });
+      if(i % 10 === 9){ const s = $("#modal .busy span"); if(s) s.textContent = `Добавляем кадры: ${i + 1} из ${files.length}…`; }
+    }
+    const p = E.p, f0 = frames[0];
+    if(replace){ p.layers = []; E.els.clear(); p.canvas.w = even(f0.w); p.canvas.h = even(f0.h); sizePreview(); fitCanvas(); }
+    const dur = p.settings.duration;
+    const l = { id: uid(), type: "seq", name: "Анимация", frames, frameDur: 1 / 12, loop: false, w: f0.w, h: f0.h, x: .5, y: .5, scale: 1, opacity: 1, start: replace || E.t >= dur - 0.2 ? 0 : E.t };
+    l.scale = containScale(l, p.canvas.w, p.canvas.h);
+    p.layers.push(l); E.els.set(l.id, { seq: true });
+    if(replace || !p.settings.durTouched) setDuration(Math.max(replace ? 0 : dur, endOf(l)));
+    hideModal(); E.sel = l.id; markDirty(); renderMeta(); renderTimeline(); renderInspector(); updateTransport(); seekTo(l.start);
+    openExpress(l);
+  } catch(e){ hideModal(); toast("Не получилось добавить кадры"); }
+}
+function setFrameDur(l, d){
+  d = clamp(d, 0.005, 60); const wasEnd = Math.abs(E.p.settings.duration - endOf(l)) < 0.02;
+  l.frameDur = d; if(wasEnd || !E.p.settings.durTouched) setDuration(Math.max(wasEnd ? 0 : E.p.settings.duration, endOf(l)));
+  markDirty(); renderMeta(); renderTimeline(); updateTransport();
+}
+function openExpress(l){
+  pause();
+  const fpsNow = 1 / l.frameDur, near = Math.abs(fpsNow - Math.round(fpsNow)) < 0.01;
+  const thumbs = l.frames.map((f, i) => { const img = E.seqImgs.get(f.fileId); return `<div class="xf" draggable="true" data-i="${i}" title="${esc(f.name)}"><img src="${img ? img.src : ""}" alt=""><span class="xn num">${i + 1}</span><button class="xdel" data-xdel="${i}" aria-label="Убрать кадр ${i + 1}">${ICON.x}</button></div>`; }).join("");
+  const m = $("#modal");
+  m.innerHTML = `<div class="dialog express">
+    <div class="x-head"><h2>Покадровая анимация</h2><button class="icon-btn" id="xClose" aria-label="Закрыть">${ICON.x}</button></div>
+    <p class="num" id="xSum">${l.frames.length} кадров, каждый по ${String(Math.round(l.frameDur * 1000)).replace(".", ",")} мс, вся анимация ${fmt(seqLen(l))}</p>
+    <div class="x-ctrl">
+      <div class="field"><label for="xFps">Кадров в секунду</label><input class="tin" id="xFps" value="${near ? Math.round(fpsNow) : fpsNow.toFixed(2).replace(".", ",")}" inputmode="decimal"></div>
+      <div class="field"><label for="xDur">Длительность кадра</label><input class="tin" id="xDur" value="${l.frameDur.toFixed(3).replace(".", ",")} с" inputmode="decimal"></div>
+      <div class="chips">${[4, 6, 8, 10, 12, 15, 24, 30].map(v => `<button class="chip ${near && Math.round(fpsNow) === v ? "on" : ""}" data-xfps="${v}">${v} к/с</button>`).join("")}</div>
+    </div>
+    <div class="row-btns" style="justify-content:flex-start">
+      <button class="btn sm ${l.loop ? "primary" : ""}" data-xa="loop">Повторять до конца ролика</button>
+      <button class="btn sm" data-xa="fit">Ролик = длине анимации</button>
+      <button class="btn sm" data-xa="sort">По имени файлов</button>
+      <button class="btn sm" data-xa="rev">Обратный порядок</button>
+      <button class="btn sm" data-xa="add">${ICON.plus}Добавить кадры</button>
+    </div>
+    <p class="hint" style="margin:14px 0 10px">Перетаскивайте кадры, чтобы поменять порядок. Нажмите на кадр, чтобы увидеть его в предпросмотре.</p>
+    <div class="xgrid" id="xGrid">${thumbs}</div>
+    <div class="row-btns"><button class="btn primary" id="xDone">Готово</button></div>
+  </div>`;
+  m.classList.add("show");
+  const done = () => { hideModal(); renderInspector(); renderTimeline(); };
+  $("#xClose").onclick = done; $("#xDone").onclick = done;
+  const refresh = () => openExpress(l);
+  const fpsIn = $("#xFps"), durIn = $("#xDur");
+  fpsIn.onchange = () => { const v = parseFloat(fpsIn.value.replace(",", ".")); if(v > 0) setFrameDur(l, 1 / v); else toast("Введите число, например 12"); refresh(); };
+  durIn.onchange = () => { const v = parseFloat(durIn.value.replace(",", ".")); if(v > 0) setFrameDur(l, /мс|ms/i.test(durIn.value) ? v / 1000 : v); else toast("Введите длительность, например 0,1"); refresh(); };
+  [fpsIn, durIn].forEach(el => el.onkeydown = e => { if(e.key === "Enter") el.blur(); });
+  const grid = $("#xGrid"); let dragI = -1;
+  grid.ondragstart = e => { const it = e.target.closest(".xf"); if(!it) return; dragI = +it.dataset.i; e.dataTransfer.effectAllowed = "move"; it.classList.add("drag"); };
+  grid.ondragover = e => { e.preventDefault(); const it = e.target.closest(".xf"); grid.querySelectorAll(".xf.over").forEach(x => x.classList.remove("over")); if(it) it.classList.add("over"); };
+  grid.ondrop = e => { e.preventDefault(); e.stopPropagation(); const it = e.target.closest(".xf"); if(!it || dragI < 0) return; const to = +it.dataset.i; if(to !== dragI){ const [f] = l.frames.splice(dragI, 1); l.frames.splice(to, 0, f); markDirty(); renderTimeline(); } dragI = -1; refresh(); };
+  grid.ondragend = () => { dragI = -1; grid.querySelectorAll(".drag,.over").forEach(x => x.classList.remove("drag", "over")); };
+  m.querySelector(".express").onclick = e => {
+    const del = e.target.closest("[data-xdel]");
+    if(del){ e.stopPropagation(); if(l.frames.length <= 1) return toast("В анимации должен остаться хотя бы один кадр"); l.frames.splice(+del.dataset.xdel, 1); markDirty(); renderTimeline(); return refresh(); }
+    const fr = e.target.closest("[data-xfps]"); if(fr){ setFrameDur(l, 1 / +fr.dataset.xfps); return refresh(); }
+    const a = e.target.closest("[data-xa]");
+    if(a){
+      const k = a.dataset.xa;
+      if(k === "loop"){ l.loop = !l.loop; markDirty(); renderTimeline(); }
+      if(k === "fit"){ E.p.settings.durTouched = true; setDuration(endOf(l)); markDirty(); renderTimeline(); updateTransport(); toast("Хронометраж ролика: " + fmt(E.p.settings.duration)); }
+      if(k === "sort"){ l.frames.sort(natSort); markDirty(); renderTimeline(); }
+      if(k === "rev"){ l.frames.reverse(); markDirty(); renderTimeline(); }
+      if(k === "add"){ E.seqTarget = l.id; $("#fileSeqAdd").value = ""; $("#fileSeqAdd").click(); return; }
+      return refresh();
+    }
+    const it = e.target.closest(".xf"); if(it){ seekTo(l.start + (+it.dataset.i + 0.5) * l.frameDur); grid.querySelectorAll(".xf.cur").forEach(x => x.classList.remove("cur")); it.classList.add("cur"); }
+  };
+}
+async function addFramesTo(files){
+  const l = E && E.p.layers.find(x => x.id === E.seqTarget); if(!l) return;
+  files = files.filter(f => kindOf(f) === "image").sort(natSort); if(!files.length) return;
+  showBusy(`Добавляем ${files.length} кадров…`);
+  for(const f of files){ const fid = await putFile(f), img = await loadImage(await urlOf(fid)); E.seqImgs.set(fid, img); l.frames.push({ fileId: fid, name: f.name, w: img.naturalWidth, h: img.naturalHeight }); }
+  if(!E.p.settings.durTouched) setDuration(Math.max(E.p.settings.duration, endOf(l)));
+  markDirty(); renderTimeline(); updateTransport(); openExpress(l);
+}
+$("#fileSeq").addEventListener("change", e => { const f = [...e.target.files]; if(f.length) addSequence(f, false); });
+$("#fileSeqAdd").addEventListener("change", e => { const f = [...e.target.files]; if(f.length) addFramesTo(f); });
+function toggleHidden(l){ l.hidden = !l.hidden; syncMedia(false); markDirty(); renderTimeline(); renderInspector(); toast(l.hidden ? "Слой скрыт — он не попадёт в предпросмотр и в файл" : "Слой снова виден"); }
 
 /* ---------- background removal tool ---------- */
 const TF_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js";
