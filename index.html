@@ -667,7 +667,7 @@ let dragDepth = 0;
 const isZip = f => /zip/.test(f.type) || /\.zip$/i.test(f.name);
 const VID_EXT = /\.(mov|qt|mp4|m4v|webm|mkv|avi|3gp|mts|m2ts|ogv)$/i, IMG_EXT = /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|svg)$/i, AUD_EXT = /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|aiff?|caf)$/i;
 function kindOf(f){ const t = f.type || ""; if(t.startsWith("video/")) return "video"; if(t.startsWith("image/")) return "image"; if(t.startsWith("audio/")) return "audio"; if(VID_EXT.test(f.name)) return "video"; if(IMG_EXT.test(f.name)) return "image"; if(AUD_EXT.test(f.name)) return "audio"; return null; }
-const VIDEO_FAIL = n => "Браузер не смог прочитать «" + n + "». MOV и MP4 в H.264 открываются везде; MOV с iPhone (HEVC) — в Safari, Chrome и Edge на свежих системах; ProRes браузеры не читают — пересохраните его в H.264.";
+const VIDEO_FAIL = n => "Браузер не смог прочитать «" + n + "». MOV и MP4 в H.264 открываются везде; MOV с iPhone (HEVC) — в Safari, Chrome и Edge на свежих системах; ProRes и другие кодеки редактор перекодирует сам.";
 window.addEventListener("dragenter", e => { if(!e.dataTransfer || ![...e.dataTransfer.types].includes("Files")) return; dragDepth++; if(S.view === "library") document.body.classList.add("dropping"); else { const st = $(".stage"); st && st.classList.add("drop"); } });
 window.addEventListener("dragleave", () => { dragDepth = Math.max(0, dragDepth - 1); if(!dragDepth){ document.body.classList.remove("dropping"); const st = $(".stage"); st && st.classList.remove("drop"); } });
 window.addEventListener("dragover", e => e.preventDefault());
@@ -707,6 +707,7 @@ async function createProject(file, seqFiles){
   if(!kind){ toast("Нужен видео- или фотофайл"); return; }
   showBusy("Читаем файл…");
   try {
+    if(kind === "video") file = await ensurePlayable(file);
     const meta = kind === "video" ? await probeVideo(file) : await probeImage(file);
     let dir = null;
     if(FS_OK){
@@ -732,7 +733,7 @@ async function createProject(file, seqFiles){
     await Store.put("projects", p); S.projects.push(p);
     await openEditor(p.id);
     if(seqFiles && E) await addSequence(seqFiles, true);
-  } catch(err){ hideModal(); toast(kind === "video" ? VIDEO_FAIL(file.name) : "Не получилось открыть «" + file.name + "». Подойдут JPG, PNG, WebP."); }
+  } catch(err){ hideModal(); toast(err && err.handled ? err.message : kind === "video" ? VIDEO_FAIL(file.name) : "Не получилось открыть «" + file.name + "». Подойдут JPG, PNG, WebP."); }
 }
 async function deleteProject(id){
   const p = S.projects.find(p => p.id === id); if(!p) return;
@@ -1540,10 +1541,11 @@ async function addPhotos(files){
 }
 async function addVideos(files){
   if(!E) return; pause(); let last = null;
-  for(const file of files){
+  for(let file of files){
     if(kindOf(file) !== "video") continue;
     showBusy("Добавляем «" + file.name + "»…");
     try {
+      file = await ensurePlayable(file);
       const meta = await probeVideo(file);
       const fileId = await putFile(file);
       const url = mkURL(file); E.fileURL.set(fileId, url); const el = await loadVideo(url); setPitch(el);
@@ -1555,7 +1557,7 @@ async function addVideos(files){
       E.els.set(l.id, el); last = l;
       if(!p.settings.durTouched) setDuration(Math.max(...videos().map(endOf)));
       else if(l.start >= p.settings.duration - 0.01) setDuration(endOf(l));
-    } catch(err){ toast(VIDEO_FAIL(file.name)); }
+    } catch(err){ toast(err && err.handled ? err.message : VIDEO_FAIL(file.name)); }
   }
   hideModal();
   if(last){ E.sel = last.id; seekTo(last.start); markDirty(); renderMeta(); renderTimeline(); renderInspector(); updateTransport(); }
@@ -1891,6 +1893,116 @@ async function saveFile(blob, name){
   return true;
 }
 
+/* ---------- codecs the browser can't play (ProRes, ProRes 4444 with alpha, etc.) → WebM via ffmpeg.wasm ---------- */
+const FF_CORE = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm/";
+let FF = null;
+async function fetchBlobURL(url, type, onProgress){
+  const r = await fetch(url); if(!r.ok) throw new Error("не скачался " + url.split("/").pop());
+  const total = +r.headers.get("content-length") || 0, reader = r.body.getReader(), parts = []; let got = 0;
+  for(;;){ const { done, value } = await reader.read(); if(done) break; parts.push(value); got += value.length; if(onProgress && total) onProgress(got / total, total); }
+  return URL.createObjectURL(new Blob(parts, { type }));
+}
+async function loadFF(onStatus){
+  if(FF) return FF;
+  let mod;
+  try { mod = await import(new URL("vendor/ffmpeg/index.js", location.href).href); } // served from the site itself so its worker can start
+  catch(e){ const err = new Error("Перекодировщик доступен только на сайте редактора (fremio.netlify.app)"); err.handled = true; throw err; }
+  const ff = new mod.FFmpeg();
+  onStatus && onStatus("Скачиваем перекодировщик…");
+  const coreURL = await fetchBlobURL(FF_CORE + "ffmpeg-core.js", "text/javascript");
+  const wasmURL = await fetchBlobURL(FF_CORE + "ffmpeg-core.wasm", "application/wasm", (f, t) => onStatus && onStatus(`Скачиваем перекодировщик: ${Math.round(f * 100)}% из ${fmtBytes(t)} (один раз за сессию)`));
+  onStatus && onStatus("Запускаем перекодировщик…");
+  await ff.load({ coreURL, wasmURL });
+  FF = ff; return ff;
+}
+async function ffProbe(ff, path){
+  let log = ""; const h = ({ message }) => { log += message + "\n"; };
+  ff.on("log", h); try { await ff.exec(["-hide_banner", "-i", path]); } catch(e){} ff.off("log", h);
+  const dm = log.match(/Duration:\s*(\d+):(\d+):([\d.]+)/), vl = (log.match(/Stream #[^\n]*Video:([^\n]*)/) || [])[1] || "";
+  const wh = vl.match(/\b(\d{2,5})x(\d{2,5})\b/), fr = vl.match(/([\d.]+) fps/) || vl.match(/([\d.]+) tbr/);
+  return { dur: dm ? +dm[1] * 3600 + +dm[2] * 60 + +dm[3] : 0, w: wh ? +wh[1] : 0, h: wh ? +wh[2] : 0, fps: fr ? +fr[1] : 0, codec: (vl.trim().split(/[ ,(]/)[0] || "").toLowerCase(), hasAudio: /Stream #[^\n]*Audio:/.test(log) };
+}
+async function canPlayVideo(file){
+  const url = URL.createObjectURL(file);
+  try { const v = await loadVideo(url); const ok = v.videoWidth > 0; v.removeAttribute("src"); v.load(); return ok; } catch(e){ return false; } finally { URL.revokeObjectURL(url); }
+}
+// returns a file the browser can play: the same one, or a WebM made from it (alpha is kept)
+async function ensurePlayable(file){
+  if(await canPlayVideo(file)) return file;
+  const out = await convertToWebM(file);
+  showBusy("Читаем файл…");
+  return out;
+}
+async function convertToWebM(file){
+  const job = { cancel: false };
+  dialog(`<h2>Перекодируем видео</h2><p class="num">${esc(file.name)}: браузер не умеет читать этот кодек напрямую (например, ProRes), поэтому редактор переводит его в WebM. Прозрачность сохраняется, исходный файл не меняется.</p><div class="bar"><i id="xBar"></i></div><div class="status" id="xStatus">Готовимся…</div><div class="row-btns"><button class="btn" id="xCancel">Отменить</button></div>`);
+  $("#xCancel").onclick = () => { job.cancel = true; };
+  const status = t => { const el = $("#xStatus"); if(el) el.textContent = t; };
+  const bar = f => { const el = $("#xBar"); if(el) el.style.width = (f * 100).toFixed(1) + "%"; };
+  const fail = msg => { const e = new Error(msg); e.handled = true; return e; };
+  let ff = null, mounted = false, output = null;
+  try {
+    ff = await loadFF(status);
+    const M = await loadMB();
+    try { await ff.createDir("/in"); } catch(e){}
+    await ff.mount("WORKERFS", { files: [file] }, "/in"); mounted = true;
+    const path = "/in/" + file.name;
+    status("Читаем файл…");
+    const info = await ffProbe(ff, path);
+    if(!info.w || !info.h) throw fail("В файле «" + file.name + "» не нашлось видео, которое можно прочитать");
+    const fps = (await detectFps(file)) || normFps(info.fps) || 30, N = Math.max(1, Math.round(info.dur * fps)), w = info.w, h = info.h, fsz = w * h * 4;
+    let ab = null;
+    if(info.hasAudio){
+      status("Достаём звук…");
+      try { await ff.exec(["-hide_banner", "-loglevel", "error", "-i", path, "-vn", "-ac", "2", "-ar", "48000", "-f", "wav", "/a.wav"]); const wav = await ff.readFile("/a.wav"); await ff.deleteFile("/a.wav");
+        const c = new OfflineAudioContext(2, 1, 48000); ab = await new Promise((res, rej) => { const r = c.decodeAudioData(wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength), res, rej); if(r && r.then) r.then(res, rej); }); } catch(e){ ab = null; }
+    }
+    const K = clamp(Math.floor(160e6 / fsz), 2, 48), t0 = performance.now();
+    let src = null, audioDone = null, alpha = false, i = 0;
+    while(i < N){
+      if(job.cancel) throw fail("Перекодирование отменено");
+      const n = Math.min(K, N - i), args = ["-hide_banner", "-loglevel", "error"];
+      if(i > 0) args.push("-ss", ((i - 0.5) / fps).toFixed(6)); // ProRes frames are independent, so seeking is exact and cheap
+      args.push("-i", path, "-frames:v", String(n), "-an", "-f", "rawvideo", "-pix_fmt", "rgba", "/f.raw");
+      await ff.exec(args);
+      let data; try { data = await ff.readFile("/f.raw"); await ff.deleteFile("/f.raw"); } catch(e){ break; }
+      const got = Math.floor(data.length / fsz); if(!got) break;
+      if(!src){
+        for(let k = 3; k < data.length; k += 4 * 31) if(data[k] < 250){ alpha = true; break; }
+        if(!(await M.canEncodeVideo("vp9", { width: w, height: h }))) throw fail("Этот браузер не умеет кодировать VP9 — откройте редактор в Chrome или Edge");
+        output = new M.Output({ format: new M.WebMOutputFormat(), target: new M.BufferTarget() });
+        src = new M.VideoSampleSource({ codec: "vp9", bitrate: Math.min(40e6, Math.round(w * h * fps * 0.12)), alpha: alpha ? "keep" : "discard", keyFrameInterval: 2 });
+        output.addVideoTrack(src, { frameRate: fps });
+        let asrc = null;
+        if(ab){ const ac = await M.getFirstEncodableAudioCodec(["opus", "vorbis"], { numberOfChannels: ab.numberOfChannels, sampleRate: ab.sampleRate }); if(ac){ asrc = new M.AudioBufferSource({ codec: ac, bitrate: 192000 }); output.addAudioTrack(asrc); } }
+        await output.start();
+        if(asrc) audioDone = asrc.add(ab).then(() => asrc.close());
+      }
+      for(let j = 0; j < got; j++){
+        const s = new M.VideoSample(data.subarray(j * fsz, (j + 1) * fsz), { format: "RGBA", codedWidth: w, codedHeight: h, timestamp: (i + j) / fps, duration: 1 / fps });
+        await src.add(s); s.close();
+      }
+      i += got;
+      const el = (performance.now() - t0) / 1000, left = el / i * (N - i);
+      bar(i / N); status(`Кадр ${i} из ${N}` + (alpha ? ", с прозрачностью" : "") + (i > K ? `, осталось около ${left < 60 ? Math.ceil(left) + " с" : Math.ceil(left / 60) + " мин"}` : ""));
+      if(got < n) break;
+    }
+    if(!src) throw fail("Не получилось прочитать кадры из «" + file.name + "»");
+    status("Собираем файл…");
+    src.close(); if(audioDone) await audioDone; await output.finalize();
+    const name = file.name.replace(/\.[^.]+$/, "") + ".webm";
+    hideModal(); toast(alpha ? "Видео перекодировано в WebM, прозрачность сохранена" : "Видео перекодировано в WebM");
+    return new File([output.target.buffer], name, { type: "video/webm" });
+  } catch(e){
+    if(output) try { await output.cancel(); } catch(_){}
+    hideModal();
+    if(e && e.handled) throw e;
+    throw fail("Не получилось перекодировать «" + file.name + "»: " + (e && e.message ? e.message : e));
+  } finally {
+    if(ff && mounted){ try { await ff.unmount("/in"); } catch(e){} }
+  }
+}
+
 /* ---------- frame-by-frame animation (express mode) ---------- */
 const seqLen = l => l.frames.length * l.frameDur;
 const natSort = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
@@ -2082,11 +2194,12 @@ async function bgSetFile(file){
   if(kindOf(file) !== "video") return toast("Нужен видеофайл");
   showBusy("Открываем видео…");
   try {
+    file = await ensurePlayable(file);
     const meta = await probeVideo(file), url = URL.createObjectURL(file), v = await loadVideo(url);
     if(BG.url) URL.revokeObjectURL(BG.url);
     Object.assign(BG, { file, url, v, w: meta.w, h: meta.h, dur: meta.srcDuration, fps: meta.fps, t: 0 });
     BG.live = !!SEG[BG.kind]; hideModal(); renderBg(); bgPreview();
-  } catch(e){ hideModal(); toast(VIDEO_FAIL(file.name)); }
+  } catch(e){ hideModal(); toast(e && e.handled ? e.message : VIDEO_FAIL(file.name)); }
 }
 function bgStatus(t){ const s = $("#bgStatus"); if(s) s.textContent = t || ""; }
 async function bgDrawPreview(){
